@@ -1,3 +1,8 @@
+"""Write config files into the config directory, corresponding to the default values of the
+config dataclasses and configs for example scenes. Run each time the default values in the
+dataclasses change, or a new predefined scene is defined. Overwrites the yaml files, so manual
+edits are lost."""
+
 import math
 from pathlib import Path
 

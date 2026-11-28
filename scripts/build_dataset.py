@@ -12,7 +12,12 @@ ROOT = Path(__file__).parent.parent
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", type=Path, default=ROOT / "configs" / "dataset.yaml")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=ROOT / "configs" / "dataset.yaml",
+        help="path to a config file for the dataset",
+    )
     parser.add_argument("--eval", action="store_true", help="build only eval.pt")
     args = parser.parse_args()
 

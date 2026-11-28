@@ -1,6 +1,6 @@
 # Co-SDF 2-DoF Dataset Specification
 
-Build the datasets with `python scripts/02_build_dataset.py` (all splits) or with `--eval` (only `eval.pt`).
+Build the datasets with `python scripts/build_dataset.py` (all splits) or with `--eval` (only `eval.pt`).
 The settings come from `configs/dataset.yaml`, a `DatasetConfig` (`src/metacosdf/dataset.py`).
 `python scripts/write_default_configs.py` rewrites that file with the default values.
 

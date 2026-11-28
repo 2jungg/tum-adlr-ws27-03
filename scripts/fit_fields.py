@@ -15,7 +15,12 @@ from metacosdf.metrics import field_metrics
 from metacosdf.modules import ModuleConfig
 from metacosdf.scene_generator.scene import SamplingConfig, Scene
 from metacosdf.training import TrainingConfig, train
-from metacosdf.visualization import plot_overview, plot_samples, save_figures
+from metacosdf.visualization import (
+    SceneVisualizationConfig,
+    plot_overview,
+    plot_samples,
+    save_figures,
+)
 
 ROOT = Path(__file__).parent.parent
 DEFAULT_CONFIGS = [
@@ -80,6 +85,9 @@ if __name__ == "__main__":
         q, labels = entry["train_q"], entry["train_y"]
     print(f"{len(q)} samples, {(labels < 0).float().mean():.1%} in collision")
     ground_truth = scene.cspace_sdf()
+    visualization_config = SceneVisualizationConfig.from_yaml(
+        ROOT / "configs" / "scene_visualization.yaml"
+    )
 
     predictions: dict[str, Tensor] = {}
     histories: dict[str, list[dict[str, float]]] = {}
@@ -120,11 +128,19 @@ if __name__ == "__main__":
             f"{name}, Spearman {metrics[name]['spearman']:.3f}": prediction
             for name, prediction in predictions.items()
         },
+        config=visualization_config,
     )
     training, axes = plt.subplots(
         1, len(histories) + 1, figsize=(5.2 * (len(histories) + 1), 4.6), squeeze=False
     )
-    plot_samples(q, labels, ax=axes[0, 0], ground_truth=ground_truth, title="training data")
+    plot_samples(
+        q,
+        labels,
+        ax=axes[0, 0],
+        ground_truth=ground_truth,
+        title="training data",
+        config=visualization_config,
+    )
     for ax, (name, history) in zip(axes[0, 1:], histories.items(), strict=True):
         epochs = range(1, len(history) + 1)
         for term in history[0]:

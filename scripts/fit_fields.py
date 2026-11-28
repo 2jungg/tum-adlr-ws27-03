@@ -1,11 +1,11 @@
-"""Fit one field per config to the same scene and training data, and compare their metrics,
-fields and loss curves."""
+"""Fit configured fields to a scene and compare their output, metrics and training curves."""
 
 import argparse
 import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 import torch
 from torch import Tensor
 
@@ -14,7 +14,7 @@ from metacosdf.losses import LossConfig
 from metacosdf.metrics import field_metrics
 from metacosdf.modules import ModuleConfig
 from metacosdf.scene_generator.scene import SamplingConfig, Scene
-from metacosdf.training import TrainingConfig, fit_field
+from metacosdf.training import TrainingConfig, train
 from metacosdf.visualization import plot_overview, plot_samples, save_figures
 
 ROOT = Path(__file__).parent.parent
@@ -25,16 +25,52 @@ DEFAULT_CONFIGS = [
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--configs", type=Path, nargs="+", default=DEFAULT_CONFIGS)
-    parser.add_argument("--scene", type=Path, default=ROOT / "configs" / "cluttered_scene.yaml")
-    parser.add_argument("--dataset", type=Path, help="eval.pt, the only split that has scenes")
-    parser.add_argument("--scene-index", type=int, default=0)
-    parser.add_argument("--seed", type=int, default=0, help="for sampling the training data")
-    parser.add_argument("--device", help="overrides training.device of every config, e.g. cuda")
-    parser.add_argument("--save-dir", type=Path, default=ROOT / "plots" / Path(__file__).stem)
+    parser.add_argument(
+        "--configs",
+        type=Path,
+        nargs="+",
+        default=DEFAULT_CONFIGS,
+        help="one or more paths to config files defining the fields' hyperparameters",
+    )
+    scene_source = parser.add_mutually_exclusive_group()
+    scene_source.add_argument(
+        "--scene",
+        type=Path,
+        default=ROOT / "configs" / "cluttered_scene.yaml",
+        help="path to a config file defining the scene to learn the representation for",
+    )
+    scene_source.add_argument(
+        "--dataset",
+        type=Path,
+        help="path to a dataset file defining the training dataset with scene information",
+    )
+    parser.add_argument(
+        "--scene-index",
+        type=int,
+        default=0,
+        help="the index of the scene to be learned in the dataset, "
+        "applicable when --dataset is used",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="the random seed for the data sampling and weight initialization",
+    )
+    parser.add_argument("--device", default="cpu", help='device to train on, "cpu" or "cuda"')
+    parser.add_argument(
+        "--save-dir",
+        type=Path,
+        default=ROOT / "plots" / Path(__file__).stem,
+        help="path to the directory where outputs should be saved",
+    )
     args = parser.parse_args()
 
-    torch.manual_seed(args.seed)
+    # Derive the seeds independently
+    data_seed, init_seed, batch_order_seed = (
+        np.random.SeedSequence(args.seed).generate_state(3).tolist()
+    )
+    torch.manual_seed(data_seed)
     if args.dataset is None:
         scene = Scene.from_yaml(args.scene)
         q, labels = scene.sample_configurations(SamplingConfig())
@@ -53,17 +89,23 @@ if __name__ == "__main__":
         module_config = ModuleConfig.from_yaml(path)
         loss_config = LossConfig.from_yaml(path)
         training_config = TrainingConfig.from_yaml(path)
-        if args.device is not None:
-            training_config.device = args.device
         print(f"\n{name}: {module_config}, {loss_config}")
         # reseeded so that a field's initialization does not depend on the configs before it
-        torch.manual_seed(training_config.seed)
+        torch.manual_seed(init_seed)
         network = module_config.create_module(embedding_size(scene.robot))
         field = NeuralField(scene.robot, network)
         start = time.perf_counter()
-        histories[name] = fit_field(field, q, labels, loss_config, training_config)
+        histories[name] = train(
+            field,
+            q,
+            labels,
+            loss_config,
+            training_config,
+            seed=batch_order_seed,
+            device=args.device,
+        )
         seconds = time.perf_counter() - start
-        predictions[name] = evaluate_on_grid(field, device=training_config.device)
+        predictions[name] = evaluate_on_grid(field, device=args.device)
         metrics[name] = {**field_metrics(predictions[name], ground_truth), "seconds": seconds}
 
     columns = list(next(iter(metrics.values())))

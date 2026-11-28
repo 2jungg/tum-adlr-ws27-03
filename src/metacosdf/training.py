@@ -15,26 +15,35 @@ class TrainingConfig(Config):
     epochs: int = 200
     batch_size: int = 200
     learning_rate: float = 5e-4
-    # network initialization and batch order
-    seed: int = 0
-    device: str = "cpu"
     # 0: no printing
     log_every: int = 10
 
 
-def fit_field(
+def train(
     field: nn.Module,
     q: Tensor,
     labels: Tensor,
     loss_config: LossConfig,
     config: TrainingConfig,
+    *,
+    seed: int,
+    device: str = "cpu",
 ) -> list[dict[str, float]]:
-    """q (N, n), labels (N,) -> per epoch, the means of the total loss and of every term"""
-    device = torch.device(config.device)
+    """q (N, n), labels (N,) -> per epoch, the means of the total loss and of every term
+
+    Args:
+        field: the field to be learned
+        q: dataset of positions in configuration space
+        labels: collision labels for the positions
+        loss_config: configuration of the loss function
+        config: configuration of the training hyperparameters
+        seed: random seed for batch ordering
+        device: device to use for training
+    """
     field.to(device)
     q, labels = q.to(device), labels.to(device)
     optimizer = torch.optim.Adam(field.parameters(), lr=config.learning_rate)
-    batch_order = torch.Generator().manual_seed(config.seed)
+    batch_order = torch.Generator().manual_seed(seed)
     history = []
     for epoch in range(1, config.epochs + 1):
         permutation = torch.randperm(len(q), generator=batch_order).to(device)

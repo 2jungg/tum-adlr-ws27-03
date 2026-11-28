@@ -22,3 +22,10 @@ uv add <package>            # add a dependency (--dev for dev tools)
 ```
 
 Always pass `--extra cpu` or `--extra gpu` to `uv sync`, otherwise it removes torch.
+
+## Scripts
+
+- `scripts/visualize_scene.py`: creates diagrams for the workspace and C-space of a single scene
+- `scripts/build_dataset.py`: generates the dataset (format: docs/dataset.md)
+- `scripts/fit_fields.py`: trains and compares neural fields on a single scene
+- `scripts/write_default_configs.py`: utility script to keep the predefined yaml configs in sync with the defaults in the dataclasses

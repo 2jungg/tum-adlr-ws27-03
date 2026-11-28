@@ -1,59 +1,67 @@
-"""Fitting a field to collision labels, with the loss of the Co-SDF MLP baseline."""
-
+import math
+from collections import defaultdict
 from dataclasses import dataclass
 
 import torch
 from torch import Tensor, nn
 
 from metacosdf.config_utils import Config
+from metacosdf.losses import LossConfig, field_loss
 
 
 @dataclass
 class TrainingConfig(Config):
-    epochs: int = 100
+    # Co-SDF, 2-DoF: Adam, learning rate 5e-4, batch 200, 200 epochs
+    epochs: int = 200
     batch_size: int = 200
-    learning_rate: float = 1e-3
-    # 0 turns the Eikonal term off
-    eikonal_weight: float = 0.1
-    # network initialization and batch order
-    seed: int = 0
-    device: str = "cpu"
+    learning_rate: float = 5e-4
     # 0: no printing
     log_every: int = 10
 
 
-def field_loss(field: nn.Module, q: Tensor, labels: Tensor, eikonal_weight: float) -> Tensor:
-    """MSE to the labels + eikonal_weight * mean((|grad_q d(q)| - 1)^2)"""
-    if eikonal_weight == 0:
-        return ((field(q) - labels) ** 2).mean()
-    q = q.detach().requires_grad_(True)
-    distance = field(q)
-    # create_graph: the Eikonal term is differentiated too
-    (gradient,) = torch.autograd.grad(distance.sum(), q, create_graph=True)
-    eikonal = ((torch.linalg.vector_norm(gradient, dim=-1) - 1) ** 2).mean()
-    return ((distance - labels) ** 2).mean() + eikonal_weight * eikonal
+def train(
+    field: nn.Module,
+    q: Tensor,
+    labels: Tensor,
+    loss_config: LossConfig,
+    config: TrainingConfig,
+    *,
+    seed: int,
+    device: str = "cpu",
+) -> list[dict[str, float]]:
+    """q (N, n), labels (N,) -> per epoch, the means of the total loss and of every term
 
-
-def fit_field(
-    field: nn.Module, q: Tensor, labels: Tensor, config: TrainingConfig
-) -> list[float]:
-    """q (N, n), labels (N,) in {-1, +1} -> mean loss of every epoch"""
-    device = torch.device(config.device)
+    Args:
+        field: the field to be learned
+        q: dataset of positions in configuration space
+        labels: collision labels for the positions
+        loss_config: configuration of the loss function
+        config: configuration of the training hyperparameters
+        seed: random seed for batch ordering
+        device: device to use for training
+    """
     field.to(device)
     q, labels = q.to(device), labels.to(device)
     optimizer = torch.optim.Adam(field.parameters(), lr=config.learning_rate)
-    batch_order = torch.Generator().manual_seed(config.seed)
+    batch_order = torch.Generator().manual_seed(seed)
     history = []
     for epoch in range(1, config.epochs + 1):
         permutation = torch.randperm(len(q), generator=batch_order).to(device)
-        total_loss = 0.0
+        # summed on the device: an .item() per batch would make the CPU wait for the GPU
+        sums: defaultdict[str, Tensor] = defaultdict(lambda: torch.zeros((), device=device))
         for batch in permutation.split(config.batch_size):
-            loss = field_loss(field, q[batch], labels[batch], config.eikonal_weight)
+            total, terms = field_loss(field, q[batch], labels[batch], loss_config, epoch)
             optimizer.zero_grad()
-            loss.backward()
+            total.backward()
             optimizer.step()
-            total_loss += loss.item() * len(batch)
-        history.append(total_loss / len(q))
+            for name, value in {"total": total.detach(), **terms}.items():
+                sums[name] += value * len(batch)
+        # the only wait for the GPU in the epoch
+        means = (torch.stack(list(sums.values())) / len(q)).tolist()
+        history.append(dict(zip(sums, means, strict=True)))
+        if not math.isfinite(history[-1]["total"]):
+            raise FloatingPointError(f"epoch {epoch}: non-finite loss {history[-1]}")
         if config.log_every and epoch % config.log_every == 0:
-            print(f"epoch {epoch:4d}/{config.epochs}: loss {history[-1]:.4f}")
+            terms_text = ", ".join(f"{name} {value:.4f}" for name, value in history[-1].items())
+            print(f"epoch {epoch:4d}/{config.epochs}: {terms_text}")
     return history

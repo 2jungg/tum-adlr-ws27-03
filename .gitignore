@@ -16,3 +16,6 @@ data/
 
 # paper folder
 paper/
+
+# figures saved by the scripts
+plots/

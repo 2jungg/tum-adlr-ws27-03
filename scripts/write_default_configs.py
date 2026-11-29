@@ -90,7 +90,7 @@ if __name__ == "__main__":
 
     meta_fits = {
         "meta_mlp.yaml": (MLPConfig(), MSEConfig(), MetaTrainingConfig()),
-        "meta_siren.yaml": (SIRENConfig(), MSEConfig(), MetaTrainingConfig(inner_lr=1e-2)),
+        "meta_siren.yaml": (SIRENConfig(), MSEConfig(), MetaTrainingConfig(inner_lr=1e-3)),
         "meta_cosdf.yaml": (SLLConfig(), HKRConfig(), MetaTrainingConfig()),
     }
     for file_name, (module_config, loss_config, meta_config) in meta_fits.items():

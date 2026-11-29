@@ -1,0 +1,23 @@
+module:
+  hidden_layer_width: 256
+  hidden_layer_count: 10
+  activation_function: relu
+  module_type: sll
+loss:
+  eikonal_weight: 0.1
+  margin: 0.01
+  hinge_weight_steps:
+  - [1, 1.0]
+  - [5, 10.0]
+  - [10, 100.0]
+  loss_type: hkr
+meta_training:
+  outer_loops: 100
+  inner_loops: 5
+  meta_batch_size: 8
+  outer_lr: 0.0001
+  inner_lr: 0.1
+  context_size: 512
+  target_size: 1024
+  first_order: false
+  log_every: 10

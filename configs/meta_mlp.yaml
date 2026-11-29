@@ -1,0 +1,18 @@
+module:
+  hidden_layer_width: 128
+  hidden_layer_count: 3
+  activation_function: silu
+  module_type: mlp
+loss:
+  eikonal_weight: 0.1
+  loss_type: mse
+meta_training:
+  outer_loops: 100
+  inner_loops: 5
+  meta_batch_size: 8
+  outer_lr: 0.0001
+  inner_lr: 0.1
+  context_size: 512
+  target_size: 1024
+  first_order: false
+  log_every: 10

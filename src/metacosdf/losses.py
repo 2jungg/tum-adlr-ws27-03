@@ -4,9 +4,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 import torch
-from torch import Tensor, nn
+from torch import Tensor
 
 from metacosdf.config_utils import Config
+from metacosdf.fields import Field
 
 
 @dataclass
@@ -61,7 +62,7 @@ class HKRConfig(LossConfig):
 
 
 def field_loss(
-    field: nn.Module, q: Tensor, labels: Tensor, config: LossConfig, epoch: int
+    field: Field, q: Tensor, labels: Tensor, config: LossConfig, epoch: int
 ) -> tuple[Tensor, dict[str, Tensor]]:
     """
     q (B, n), labels (B,) -> (weighted total, unweighted terms detached for logging).

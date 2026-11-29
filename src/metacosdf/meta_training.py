@@ -25,6 +25,7 @@ class MetaTrainingConfig(Config):
     target_size: int = 1024
 
     first_order: bool = False  # for FOMAML
+    max_grad_norm: float | None = 10.0
     # 0: no printing
     log_every: int = 10
 
@@ -134,6 +135,8 @@ def meta_train(
         mean_outer_loss = torch.stack(outer_losses).mean()
         optimizer.zero_grad()
         mean_outer_loss.backward()
+        if config.max_grad_norm is not None:
+            nn.utils.clip_grad_norm_(field.parameters(), config.max_grad_norm)
         optimizer.step()
 
         means = (torch.stack(list(sums.values())) / len(task_indices)).tolist()

@@ -7,7 +7,7 @@ loss:
   eikonal_weight: 0.1
   loss_type: mse
 meta_training:
-  outer_loops: 100
+  outer_loops: 5000
   inner_loops: 5
   meta_batch_size: 8
   outer_lr: 0.0001
@@ -15,4 +15,5 @@ meta_training:
   context_size: 512
   target_size: 1024
   first_order: false
+  max_grad_norm: 10.0
   log_every: 10

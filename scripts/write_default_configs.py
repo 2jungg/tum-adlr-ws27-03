@@ -63,6 +63,12 @@ if __name__ == "__main__":
     cluttered_scene = Scene(obstacle=cluttered_obstacles, robot=default_arm)
     cluttered_scene.to_yaml(configs_dir / "cluttered_scene.yaml")
 
+    # Define a scene with a 3-dof arm with the same reach 2
+    cluttered_scene_3dof = Scene(
+        obstacle=cluttered_obstacles, robot=PlanarArm(link_lengths=(2 / 3, 2 / 3, 2 / 3))
+    )
+    cluttered_scene_3dof.to_yaml(configs_dir / "cluttered_scene_3dof.yaml")
+
     SceneVisualizationConfig().to_yaml(configs_dir / "scene_visualization.yaml")
     DatasetConfig().to_yaml(configs_dir / "dataset.yaml")
 

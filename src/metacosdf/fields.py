@@ -39,8 +39,10 @@ def evaluate_on_grid(
     resolution: int = 256,
     device: str = "cpu",
     chunk_size: int = 16384,
+    *,
+    dof: int,
 ) -> Tensor:
-    """(res, res) values on cspace_grid(res), always returned on the CPU"""
-    q = cspace_grid(resolution).reshape(-1, 2).to(device)
+    """(res, ..., res) values on cspace_grid(res, dof=n), always returned on the CPU"""
+    q = cspace_grid(resolution, dof=dof).reshape(-1, dof).to(device)
     values = torch.cat([field(q_chunk) for q_chunk in q.split(chunk_size)])
-    return values.reshape(resolution, resolution).cpu()
+    return values.reshape((resolution,) * dof).cpu()

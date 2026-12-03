@@ -1,4 +1,4 @@
-# Co-SDF 2-DoF Dataset Specification
+# Co-SDF Dataset Specification
 
 Build the datasets with `python scripts/build_dataset.py` (all splits) or with `--eval` (only `eval.pt`).
 The settings come from `configs/dataset.yaml`, a `DatasetConfig` (`src/metacosdf/dataset.py`).
@@ -44,7 +44,7 @@ dataset = {
     "scenes": [
         {
             # 1. Training samples in C-space (Joint angles in radians within [0, 2*pi))
-            "train_q": torch.Tensor,  # shape: (N, 2), dtype: float32
+            "train_q": torch.Tensor,  # shape: (N, dof), dtype: float32
             # 2. Binary collision labels: +1 = collision-free (C_free), -1 = in collision (C_obs)
             "train_y": torch.Tensor,  # shape: (N,), dtype: float32, values in {-1.0, +1.0}
             # 3. The scene itself, as Scene.to_dict(): rebuild it with Scene.from_dict(metadata).

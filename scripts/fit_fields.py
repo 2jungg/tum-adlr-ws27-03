@@ -27,6 +27,8 @@ DEFAULT_CONFIGS = [
     ROOT / "configs" / name
     for name in ("fit_mlp_no_eikonal.yaml", "fit_mlp.yaml", "fit_siren.yaml", "fit_cosdf.yaml")
 ]
+# C-space grid resolution for the number of joints
+GRID_RESOLUTIONS = {2: 256, 3: 64}
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -84,7 +86,8 @@ if __name__ == "__main__":
         scene = Scene.from_dict(entry["metadata"])
         q, labels = entry["train_q"], entry["train_y"]
     print(f"{len(q)} samples, {(labels < 0).float().mean():.1%} in collision")
-    ground_truth = scene.cspace_sdf()
+    resolution = GRID_RESOLUTIONS[scene.robot.dof]
+    ground_truth = scene.cspace_sdf(resolution)
     visualization_config = SceneVisualizationConfig.from_yaml(
         ROOT / "configs" / "scene_visualization.yaml"
     )
@@ -113,7 +116,9 @@ if __name__ == "__main__":
             device=args.device,
         )
         seconds = time.perf_counter() - start
-        predictions[name] = evaluate_on_grid(field, device=args.device)
+        predictions[name] = evaluate_on_grid(
+            field, resolution, device=args.device, dof=scene.robot.dof
+        )
         metrics[name] = {**field_metrics(predictions[name], ground_truth), "seconds": seconds}
 
     columns = list(next(iter(metrics.values())))
@@ -121,32 +126,37 @@ if __name__ == "__main__":
     for name, values in metrics.items():
         print(f"{name:20s}" + "".join(f"{values[column]:10.3f}" for column in columns))
 
-    overview = plot_overview(
-        scene,
-        ground_truth,
-        fields={
-            f"{name}, Spearman {metrics[name]['spearman']:.3f}": prediction
-            for name, prediction in predictions.items()
-        },
-        config=visualization_config,
-    )
-    training, axes = plt.subplots(
-        1, len(histories) + 1, figsize=(5.2 * (len(histories) + 1), 4.6), squeeze=False
-    )
-    plot_samples(
-        q,
-        labels,
-        ax=axes[0, 0],
-        ground_truth=ground_truth,
-        title="training data",
-        config=visualization_config,
-    )
-    for ax, (name, history) in zip(axes[0, 1:], histories.items(), strict=True):
+    show_cspace = scene.robot.dof == 2
+    figures: dict[str, plt.Figure] = {}
+    if show_cspace:
+        figures["overview"] = plot_overview(
+            scene,
+            ground_truth,
+            fields={
+                f"{name}, Spearman {metrics[name]['spearman']:.3f}": prediction
+                for name, prediction in predictions.items()
+            },
+            config=visualization_config,
+        )
+    n_data_panels = 1 if show_cspace else 0
+    n_panels = n_data_panels + len(histories)
+    training, axes = plt.subplots(1, n_panels, figsize=(5.2 * n_panels, 4.6), squeeze=False)
+    if show_cspace:
+        plot_samples(
+            q,
+            labels,
+            ax=axes[0, 0],
+            ground_truth=ground_truth,
+            title="training data",
+            config=visualization_config,
+        )
+    for ax, (name, history) in zip(axes[0, n_data_panels:], histories.items(), strict=True):
         epochs = range(1, len(history) + 1)
         for term in history[0]:
             ax.plot(epochs, [epoch_terms[term] for epoch_terms in history], label=term)
         ax.set(title=name, xlabel="epoch", ylabel="mean over the epoch")
         ax.legend()
     training.tight_layout()
-    save_figures({"overview": overview, "training": training}, args.save_dir)
+    figures["training"] = training
+    save_figures(figures, args.save_dir)
     plt.show()

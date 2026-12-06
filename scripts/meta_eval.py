@@ -1,6 +1,7 @@
 """Evaluate a meta-trained initialization on unseen eval scenes step by step."""
 
 import argparse
+import copy
 import os
 import time
 from pathlib import Path
@@ -12,12 +13,13 @@ from torch import Tensor
 from torch.func import functional_call
 
 from metacosdf.fields import NeuralField, embedding_size, evaluate_on_grid
-from metacosdf.losses import LossConfig
+from metacosdf.losses import LossConfig, field_loss
 from metacosdf.meta_training import MetaTrainingConfig, adapt
 from metacosdf.metrics import field_metrics
 from metacosdf.modules import ModuleConfig
 from metacosdf.robot import PlanarArm
 from metacosdf.scene_generator.scene import Scene
+from metacosdf.training import TrainingConfig
 from metacosdf.visualization import SceneVisualizationConfig, plot_overview, save_figures
 
 ROOT = Path(__file__).parent.parent
@@ -32,7 +34,7 @@ def _evaluate_params_on_grid(
     return evaluate_on_grid(_forward, device=device)
 
 
-def _adapt_trajectory(
+def _adapt_sgd_trajectory(
     field: NeuralField,
     q_ctx: Tensor,
     y_ctx: Tensor,
@@ -71,6 +73,37 @@ def _adapt_trajectory(
     return per_step, grids
 
 
+def _adapt_adam_trajectory(
+    field: NeuralField,
+    q_ctx: Tensor,
+    y_ctx: Tensor,
+    ground_truth: Tensor,
+    loss_config: LossConfig,
+    steps: int,
+    adam_lr: float,
+    device: str,
+) -> tuple[list[dict[str, float]], dict[int, Tensor]]:
+    model = copy.deepcopy(field).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=adam_lr)
+    per_step: list[dict[str, float]] = []
+    grids: dict[int, Tensor] = {}
+    elapsed = 0.0
+
+    for step in range(steps + 1):
+        pred = evaluate_on_grid(model, device=device)
+        metrics = {**field_metrics(pred, ground_truth), "seconds": elapsed}
+        per_step.append(metrics)
+        grids[step] = pred
+        if step < steps:
+            start = time.perf_counter()
+            loss, _ = field_loss(model, q_ctx, y_ctx, loss_config, epoch=1)
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+            elapsed += time.perf_counter() - start
+    return per_step, grids
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -90,6 +123,12 @@ if __name__ == "__main__":
         type=int,
         default=20,
         help="number of adaptation steps to evaluate",
+    )
+    parser.add_argument(
+        "--adam-lr",
+        type=float,
+        default=TrainingConfig().learning_rate,
+        help="learning rate for the random_adam baseline",
     )
     parser.add_argument(
         "--scene-index",
@@ -132,7 +171,8 @@ if __name__ == "__main__":
     scenes = torch.load(args.dataset)["scenes"]
     rng = torch.Generator().manual_seed(args.seed)
 
-    results: dict[str, list[list[dict[str, float]]]] = {"maml": [], "random": []}
+    methods = ("maml", "random", "random_adam")
+    results: dict[str, list[list[dict[str, float]]]] = {name: [] for name in methods}
     overview_scene: Scene | None = None
     overview_gt: Tensor | None = None
     overview_grids: dict[str, dict[int, Tensor]] = {}
@@ -146,9 +186,9 @@ if __name__ == "__main__":
         )
         q_ctx, y_ctx = q[ctx_idx], y[ctx_idx]
 
-        for name, field in (("maml", meta_field), ("random", random_field)):
-            traj, grids = _adapt_trajectory(
-                field,
+        runs = {
+            "maml": _adapt_sgd_trajectory(
+                meta_field,
                 q_ctx,
                 y_ctx,
                 ground_truth,
@@ -156,7 +196,29 @@ if __name__ == "__main__":
                 args.steps,
                 meta_config.inner_lr,
                 args.device,
-            )
+            ),
+            "random": _adapt_sgd_trajectory(
+                random_field,
+                q_ctx,
+                y_ctx,
+                ground_truth,
+                loss_config,
+                args.steps,
+                meta_config.inner_lr,
+                args.device,
+            ),
+            "random_adam": _adapt_adam_trajectory(
+                random_field,
+                q_ctx,
+                y_ctx,
+                ground_truth,
+                loss_config,
+                args.steps,
+                args.adam_lr,
+                args.device,
+            ),
+        }
+        for name, (traj, grids) in runs.items():
             results[name].append(traj)
             if idx == args.scene_index:
                 overview_scene = scene
@@ -168,10 +230,10 @@ if __name__ == "__main__":
     )
     print(
         f"Evaluated {len(scenes)} scenes "
-        f"({args.checkpoint.stem}, context={meta_config.context_size})"
+        f"({args.checkpoint.stem}, context={meta_config.context_size}, adam_lr={args.adam_lr})"
     )
     print(
-        f"{'method':8s} {'step':>5s} {'spearman':>10s} {'accuracy':>10s} "
+        f"{'method':12s} {'step':>5s} {'spearman':>10s} {'accuracy':>10s} "
         f"{'fnr':>10s} {'fpr':>10s} {'ms':>8s}"
     )
     mean_curves: dict[str, dict[str, list[float]]] = {}
@@ -186,7 +248,7 @@ if __name__ == "__main__":
         for step in report_steps:
             c = mean_curves[name]
             print(
-                f"{name:8s} {step:5d} "
+                f"{name:12s} {step:5d} "
                 f"{c['spearman'][step]:10.3f} {c['accuracy'][step]:10.3f} "
                 f"{c['fnr'][step]:10.3f} {c['fpr'][step]:10.3f} "
                 f"{c['seconds'][step] * 1000:8.1f}"
@@ -195,7 +257,7 @@ if __name__ == "__main__":
     steps_axis = list(range(args.steps + 1))
     convergence, axes = plt.subplots(1, 2, figsize=(10.4, 4.2))
     for ax, metric_name in zip(axes, ("spearman", "accuracy"), strict=True):
-        for name in ("maml", "random"):
+        for name in methods:
             ax.plot(
                 steps_axis,
                 mean_curves[name][metric_name],
@@ -229,7 +291,13 @@ if __name__ == "__main__":
             f"(Sp {results[name][args.scene_index][step]['spearman']:.3f})": (
                 overview_grids[name][step]
             )
-            for name, step in (("maml", 0), ("maml", 1), ("maml", k), ("random", k))
+            for name, step in (
+                ("maml", 0),
+                ("maml", 1),
+                ("maml", k),
+                ("random", k),
+                ("random_adam", k),
+            )
         }
         figures["overview"] = plot_overview(
             overview_scene, overview_gt, fields=fields_to_plot, config=vis_config

@@ -30,6 +30,12 @@ if __name__ == "__main__":
         help="path to the training dataset split (e.g. data/scenes/train.pt)",
     )
     parser.add_argument(
+        "--val-dataset",
+        type=Path,
+        default=ROOT / "data" / "scenes" / "val.pt",
+        help="path to the validation dataset split for best-checkpoint selection",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=0,
@@ -49,11 +55,17 @@ if __name__ == "__main__":
     dataset = torch.load(args.dataset)
     robot = PlanarArm.from_dict(dataset["config"]["generator"]["robot"])
     scenes = dataset["scenes"]
+    val_scenes = (
+        torch.load(args.val_dataset)["scenes"]
+        if args.val_dataset is not None and args.val_dataset.exists()
+        else None
+    )
 
     module_config = ModuleConfig.from_yaml(args.config)
     loss_config = LossConfig.from_yaml(args.config)
     meta_config = MetaTrainingConfig.from_yaml(args.config)
-    print(f"{args.config.stem}: {len(scenes)} scenes")
+    val_info = f", {len(val_scenes)} val scenes" if val_scenes is not None else ""
+    print(f"{args.config.stem}: {len(scenes)} train scenes{val_info}")
     print(f"  module: {module_config}")
     print(f"  loss: {loss_config}")
     print(f"  meta_training: {meta_config}")
@@ -70,6 +82,7 @@ if __name__ == "__main__":
         meta_config,
         seed=train_seed,
         device=args.device,
+        val_scenes=val_scenes,
     )
     seconds = time.perf_counter() - start
     print(f"Finished in {seconds:.1f} s")

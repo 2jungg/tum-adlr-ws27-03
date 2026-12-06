@@ -15,7 +15,7 @@ from metacosdf.losses import LossConfig, field_loss
 class MetaTrainingConfig(Config):
     outer_loops: int = 5000
     inner_loops: int = 5
-    meta_batch_size: int = 8
+    meta_batch_size: int = 16
     # learning rates are from Meta-SDF paper
     outer_lr: float = 1e-4
     inner_lr: float = 1e-1

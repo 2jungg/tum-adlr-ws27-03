@@ -25,6 +25,7 @@ class MetaTrainingConfig(Config):
 
     first_order: bool = False  # for FOMAML
     max_grad_norm: float | None = 10.0
+    inner_max_grad_norm: float | None = None
     # 0: no validation
     val_every: int = 100
     # 0: no printing
@@ -41,6 +42,7 @@ def adapt(
     inner_lr: float,
     *,
     create_graph: bool = False,
+    inner_max_grad_norm: float | None = None,
 ) -> dict[str, Tensor]:
     """Run inner-loop gradient steps from params on (q, labels) and return adapted params."""
 
@@ -57,6 +59,12 @@ def adapt(
         grads = grad(_inner_loss)(cur_params)
         if not create_graph:
             grads = {name: g.detach() for name, g in grads.items()}
+        if inner_max_grad_norm is not None:
+            total_norm = torch.linalg.vector_norm(
+                torch.stack([torch.linalg.vector_norm(g) for g in grads.values()])
+            )
+            clip_coef = (inner_max_grad_norm / (total_norm + 1e-6)).clamp(max=1.0)
+            grads = {name: g * clip_coef for name, g in grads.items()}
         cur_params = {name: cur_params[name] - inner_lr * grads[name] for name in cur_params}
     return cur_params
 
@@ -136,6 +144,7 @@ def meta_train(
                 config.inner_loops,
                 config.inner_lr,
                 create_graph=create_graph,
+                inner_max_grad_norm=config.inner_max_grad_norm,
             )
 
             def _adapted_forward(x: Tensor) -> Tensor:

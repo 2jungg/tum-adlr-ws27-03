@@ -43,6 +43,7 @@ def _adapt_sgd_trajectory(
     steps: int,
     inner_lr: float,
     device: str,
+    inner_max_grad_norm: float | None = None,
 ) -> tuple[list[dict[str, float]], dict[int, Tensor]]:
     params = {
         name: param.detach().clone().requires_grad_(True)
@@ -68,6 +69,7 @@ def _adapt_sgd_trajectory(
                 inner_loops=1,
                 inner_lr=inner_lr,
                 create_graph=False,
+                inner_max_grad_norm=inner_max_grad_norm,
             )
             elapsed += time.perf_counter() - start
     return per_step, grids
@@ -196,6 +198,7 @@ if __name__ == "__main__":
                 args.steps,
                 meta_config.inner_lr,
                 args.device,
+                inner_max_grad_norm=meta_config.inner_max_grad_norm,
             ),
             "random": _adapt_sgd_trajectory(
                 random_field,
@@ -206,6 +209,7 @@ if __name__ == "__main__":
                 args.steps,
                 meta_config.inner_lr,
                 args.device,
+                inner_max_grad_norm=meta_config.inner_max_grad_norm,
             ),
             "random_adam": _adapt_adam_trajectory(
                 random_field,

@@ -9,12 +9,13 @@ loss:
 meta_training:
   outer_loops: 5000
   inner_loops: 5
-  meta_batch_size: 8
+  meta_batch_size: 16
   outer_lr: 0.0001
   inner_lr: 0.001
   context_size: 512
   target_size: 1024
   first_order: false
   max_grad_norm: 10.0
+  inner_max_grad_norm: 10.0
   val_every: 100
   log_every: 10

@@ -68,10 +68,9 @@ class MLP(nn.Module):
 
 def safe_inverse(x: Tensor) -> Tensor:
     """1 / x if x != 0, 0 if x == 0"""
-    mask = x == 0
-    x_inv = x ** (-1)
-    x_inv[mask] = 0
-    return x_inv
+    nonzero = x != 0
+    safe_x = torch.where(nonzero, x, torch.ones_like(x))
+    return torch.where(nonzero, safe_x.reciprocal(), torch.zeros_like(x))
 
 
 class LipschitzLayer(nn.Module):

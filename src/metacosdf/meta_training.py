@@ -49,6 +49,7 @@ def adapt(
     inner_loops: int,
     inner_lr: float,
     *,
+    epoch: int = 1,
     create_graph: bool = False,
     inner_max_grad_norm: float | None = None,
 ) -> dict[str, Tensor]:
@@ -58,8 +59,7 @@ def adapt(
         def _forward(x: Tensor) -> Tensor:
             return functional_call(field, p, (x,))
 
-        # Fixed epoch=1 so the inner objective stays identical across outer steps and eval.
-        loss, _ = field_loss(_forward, q, labels, loss_config, epoch=1)
+        loss, _ = field_loss(_forward, q, labels, loss_config, epoch=epoch)
         return loss
 
     cur_params: dict[str, Tensor] = dict(params)
@@ -152,6 +152,7 @@ def meta_train(
                 inner_loss_config,
                 config.inner_loops,
                 config.inner_lr,
+                epoch=outer_step,
                 create_graph=create_graph,
                 inner_max_grad_norm=config.inner_max_grad_norm,
             )

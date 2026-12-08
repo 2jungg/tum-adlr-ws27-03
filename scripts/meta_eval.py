@@ -43,6 +43,7 @@ def _adapt_sgd_trajectory(
     steps: int,
     inner_lr: float,
     device: str,
+    epoch: int = 1,
     inner_max_grad_norm: float | None = None,
 ) -> tuple[list[dict[str, float]], dict[int, Tensor]]:
     params = {
@@ -68,6 +69,7 @@ def _adapt_sgd_trajectory(
                 loss_config,
                 inner_loops=1,
                 inner_lr=inner_lr,
+                epoch=epoch,
                 create_graph=False,
                 inner_max_grad_norm=inner_max_grad_norm,
             )
@@ -84,6 +86,7 @@ def _adapt_adam_trajectory(
     steps: int,
     adam_lr: float,
     device: str,
+    epoch: int = 1,
 ) -> tuple[list[dict[str, float]], dict[int, Tensor]]:
     model = copy.deepcopy(field).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=adam_lr)
@@ -98,7 +101,7 @@ def _adapt_adam_trajectory(
         grids[step] = pred
         if step < steps:
             start = time.perf_counter()
-            loss, _ = field_loss(model, q_ctx, y_ctx, loss_config, epoch=1)
+            loss, _ = field_loss(model, q_ctx, y_ctx, loss_config, epoch=epoch)
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -189,6 +192,7 @@ if __name__ == "__main__":
         )
         q_ctx, y_ctx = q[ctx_idx], y[ctx_idx]
 
+        eval_epoch = meta_config.outer_loops
         runs = {
             "maml": _adapt_sgd_trajectory(
                 meta_field,
@@ -199,6 +203,7 @@ if __name__ == "__main__":
                 args.steps,
                 meta_config.inner_lr,
                 args.device,
+                epoch=eval_epoch,
                 inner_max_grad_norm=meta_config.inner_max_grad_norm,
             ),
             "random": _adapt_sgd_trajectory(
@@ -210,6 +215,7 @@ if __name__ == "__main__":
                 args.steps,
                 meta_config.inner_lr,
                 args.device,
+                epoch=eval_epoch,
                 inner_max_grad_norm=meta_config.inner_max_grad_norm,
             ),
             "random_adam": _adapt_adam_trajectory(
@@ -221,6 +227,7 @@ if __name__ == "__main__":
                 args.steps,
                 args.adam_lr,
                 args.device,
+                epoch=eval_epoch,
             ),
         }
         for name, (traj, grids) in runs.items():

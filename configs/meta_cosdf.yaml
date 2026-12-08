@@ -16,7 +16,7 @@ meta_training:
   inner_loops: 5
   meta_batch_size: 16
   outer_lr: 0.0001
-  inner_lr: 0.1
+  inner_lr: 0.005
   context_size: 512
   target_size: 1024
   first_order: false

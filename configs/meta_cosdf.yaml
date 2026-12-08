@@ -22,5 +22,6 @@ meta_training:
   first_order: false
   max_grad_norm: 10.0
   inner_max_grad_norm: null
+  inner_eikonal: true
   val_every: 100
   log_every: 10

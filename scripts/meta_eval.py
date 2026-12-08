@@ -161,6 +161,7 @@ if __name__ == "__main__":
     module_config = ModuleConfig.from_dict(ckpt_cfg[ModuleConfig.key()])
     loss_config = LossConfig.from_dict(ckpt_cfg[LossConfig.key()])
     meta_config = MetaTrainingConfig.from_dict(ckpt_cfg[MetaTrainingConfig.key()])
+    inner_loss_config = meta_config.inner_loss_config(loss_config)
 
     meta_field = NeuralField(robot, module_config.create_module(embedding_size(robot)))
     meta_field.load_state_dict(ckpt["state_dict"])
@@ -194,7 +195,7 @@ if __name__ == "__main__":
                 q_ctx,
                 y_ctx,
                 ground_truth,
-                loss_config,
+                inner_loss_config,
                 args.steps,
                 meta_config.inner_lr,
                 args.device,
@@ -205,7 +206,7 @@ if __name__ == "__main__":
                 q_ctx,
                 y_ctx,
                 ground_truth,
-                loss_config,
+                inner_loss_config,
                 args.steps,
                 meta_config.inner_lr,
                 args.device,
@@ -216,7 +217,7 @@ if __name__ == "__main__":
                 q_ctx,
                 y_ctx,
                 ground_truth,
-                loss_config,
+                inner_loss_config,
                 args.steps,
                 args.adam_lr,
                 args.device,

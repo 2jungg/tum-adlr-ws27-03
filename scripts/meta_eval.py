@@ -191,7 +191,7 @@ if __name__ == "__main__":
         )
         q_ctx, y_ctx = q[ctx_idx], y[ctx_idx]
 
-        eval_epoch = meta_config.outer_loops
+        eval_epoch = meta_config.epochs
         runs = {
             "maml": _adapt_sgd_trajectory(
                 meta_field,

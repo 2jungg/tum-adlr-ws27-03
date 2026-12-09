@@ -1,4 +1,5 @@
 import math
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -13,7 +14,8 @@ from metacosdf.losses import LossConfig, field_loss
 
 @dataclass
 class MetaTrainingConfig(Config):
-    outer_loops: int = 5000
+    # Matched to TrainingConfig.epochs (200) so HKR hinge_weight_steps align by epoch
+    epochs: int = 200
     inner_loops: int = 5
     meta_batch_size: int = 16
     # learning rates are from Meta-SDF paper
@@ -26,9 +28,9 @@ class MetaTrainingConfig(Config):
     first_order: bool = False  # for FOMAML
     max_grad_norm: float | None = 10.0
     inner_max_grad_norm: float | None = None
-    # 0: no validation
-    val_every: int = 100
-    # 0: no printing
+    # 0: no validation (in epochs)
+    val_every: int = 5
+    # 0: no printing (in epochs)
     log_every: int = 10
 
 
@@ -113,10 +115,11 @@ def meta_train(
     device: str = "cpu",
     val_scenes: Sequence[dict[str, Any]] | None = None,
 ) -> list[dict[str, float]]:
-    """Meta-train field with MAML over scenes; returns per-outer-step mean loss terms.
+    """Meta-train field with MAML over scenes; returns per-epoch mean loss terms.
 
     When val_scenes is provided and config.val_every > 0, evaluates periodically on fixed
-    validation context/target splits and restores the best validation state into field.
+    validation context/target splits (at the final epoch loss weights) and restores the best
+    validation state into field.
     """
     field.to(device)
     scene_data = [
@@ -133,7 +136,7 @@ def meta_train(
             y_ctx: Tensor,
             q_tgt: Tensor,
             y_tgt: Tensor,
-            outer_step: int,
+            epoch: int,
         ) -> tuple[Tensor, dict[str, Tensor]]:
             adapted_params = adapt(
                 field,
@@ -143,7 +146,7 @@ def meta_train(
                 loss_config,
                 config.inner_loops,
                 config.inner_lr,
-                epoch=outer_step,
+                epoch=epoch,
                 create_graph=create_graph,
                 inner_max_grad_norm=config.inner_max_grad_norm,
             )
@@ -151,7 +154,7 @@ def meta_train(
             def _adapted_forward(x: Tensor) -> Tensor:
                 return functional_call(field, adapted_params, (x,))
 
-            return field_loss(_adapted_forward, q_tgt, y_tgt, loss_config, epoch=outer_step)
+            return field_loss(_adapted_forward, q_tgt, y_tgt, loss_config, epoch=epoch)
 
         return vmap(_task_loss, in_dims=(None, 0, 0, 0, 0, None))
 
@@ -160,7 +163,7 @@ def meta_train(
     val_batches: list[tuple[Tensor, Tensor, Tensor, Tensor]] = []
     batched_val_loss = None
     best_val_loss = math.inf
-    best_step = 0
+    best_epoch = 0
     best_state_dict: dict[str, Tensor] | None = None
     if val_scenes and config.val_every > 0:
         val_data = [
@@ -176,68 +179,71 @@ def meta_train(
             )
         batched_val_loss = _make_batched_task_loss(create_graph=False)
 
-    for outer_step in range(1, config.outer_loops + 1):
-        task_indices = torch.randperm(len(scene_data), generator=rng)[
-            : config.meta_batch_size
-        ].tolist()
-        q_ctx_batch, y_ctx_batch, q_tgt_batch, y_tgt_batch = _stack_samples(
-            scene_data, task_indices, config.context_size, config.target_size, rng
-        )
-        base_params = dict(field.named_parameters())
+    for epoch in range(1, config.epochs + 1):
+        permutation = torch.randperm(len(scene_data), generator=rng).tolist()
+        sums: defaultdict[str, Tensor] = defaultdict(lambda: torch.zeros((), device=device))
 
-        outer_losses, terms = batched_train_loss(
-            base_params, q_ctx_batch, y_ctx_batch, q_tgt_batch, y_tgt_batch, outer_step
-        )
-        mean_outer_loss = outer_losses.mean()
-        optimizer.zero_grad()
-        mean_outer_loss.backward()
-        if config.max_grad_norm is not None:
-            nn.utils.clip_grad_norm_(field.parameters(), config.max_grad_norm)
-        optimizer.step()
-
-        log_tensors = {"total": mean_outer_loss.detach()}
-        for name, values in terms.items():
-            log_tensors[name] = values.mean().detach()
-        means = torch.stack(list(log_tensors.values())).tolist()
-        step_metrics = dict(zip(log_tensors, means, strict=True))
-
-        if not math.isfinite(step_metrics["total"]):
-            raise FloatingPointError(
-                f"outer step {outer_step}: non-finite loss {step_metrics}"
+        for start in range(0, len(permutation), config.meta_batch_size):
+            task_indices = permutation[start : start + config.meta_batch_size]
+            q_ctx_batch, y_ctx_batch, q_tgt_batch, y_tgt_batch = _stack_samples(
+                scene_data, task_indices, config.context_size, config.target_size, rng
             )
+            base_params = dict(field.named_parameters())
 
-        is_val_step = (
+            outer_losses, terms = batched_train_loss(
+                base_params, q_ctx_batch, y_ctx_batch, q_tgt_batch, y_tgt_batch, epoch
+            )
+            mean_outer_loss = outer_losses.mean()
+            optimizer.zero_grad()
+            mean_outer_loss.backward()
+            if config.max_grad_norm is not None:
+                nn.utils.clip_grad_norm_(field.parameters(), config.max_grad_norm)
+            optimizer.step()
+
+            batch_len = len(task_indices)
+            sums["total"] += mean_outer_loss.detach() * batch_len
+            for name, values in terms.items():
+                sums[name] += values.mean().detach() * batch_len
+
+        means = (torch.stack(list(sums.values())) / len(scene_data)).tolist()
+        epoch_metrics = dict(zip(sums, means, strict=True))
+
+        if not math.isfinite(epoch_metrics["total"]):
+            raise FloatingPointError(f"epoch {epoch}: non-finite loss {epoch_metrics}")
+
+        is_val_epoch = (
             batched_val_loss is not None
-            and (outer_step % config.val_every == 0 or outer_step == config.outer_loops)
+            and (epoch % config.val_every == 0 or epoch == config.epochs)
         )
-        if is_val_step and batched_val_loss is not None:
+        if is_val_epoch and batched_val_loss is not None:
             val_params = {
                 name: param.detach() for name, param in field.named_parameters()
             }
+            # Evaluate validation at config.epochs so scheduled loss weights stay comparable.
             val_losses = [
-                batched_val_loss(val_params, qc, yc, qt, yt, outer_step)[0].detach()
+                batched_val_loss(val_params, qc, yc, qt, yt, config.epochs)[0].detach()
                 for qc, yc, qt, yt in val_batches
             ]
             val_total = float(torch.cat(val_losses).mean().item())
-            step_metrics["val_total"] = val_total
+            epoch_metrics["val_total"] = val_total
             if val_total < best_val_loss:
                 best_val_loss = val_total
-                best_step = outer_step
+                best_epoch = epoch
                 best_state_dict = {
                     k: v.detach().cpu().clone() for k, v in field.state_dict().items()
                 }
 
-        history.append(step_metrics)
-        if (config.log_every and outer_step % config.log_every == 0) or is_val_step:
+        history.append(epoch_metrics)
+        if (config.log_every and epoch % config.log_every == 0) or is_val_epoch:
             terms_text = ", ".join(
-                f"{name} {value:.4f}" for name, value in step_metrics.items()
+                f"{name} {value:.4f}" for name, value in epoch_metrics.items()
             )
-            print(f"outer {outer_step:4d}/{config.outer_loops}: {terms_text}")
+            print(f"epoch {epoch:4d}/{config.epochs}: {terms_text}")
 
     if best_state_dict is not None:
         field.load_state_dict(best_state_dict)
         print(
-            f"Restored best checkpoint from outer step {best_step} "
+            f"Restored best checkpoint from epoch {best_epoch} "
             f"(val_total {best_val_loss:.4f})"
         )
 

@@ -12,7 +12,7 @@ loss:
   - [10, 100.0]
   loss_type: hkr
 meta_training:
-  outer_loops: 5000
+  epochs: 200
   inner_loops: 5
   meta_batch_size: 16
   outer_lr: 0.0001
@@ -23,5 +23,5 @@ meta_training:
   max_grad_norm: 10.0
   inner_max_grad_norm: null
   inner_eikonal: false
-  val_every: 100
+  val_every: 5
   log_every: 10

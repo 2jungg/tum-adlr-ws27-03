@@ -6,7 +6,7 @@ import torch
 from torch import Tensor, nn
 
 from metacosdf.config_utils import Config
-from metacosdf.losses import LossConfig, field_loss
+from metacosdf.losses import LossConfig
 
 
 @dataclass
@@ -42,6 +42,7 @@ def train(
     """
     field.to(device)
     q, labels = q.to(device), labels.to(device)
+    field_loss = loss_config.make_loss_fn()
     optimizer = torch.optim.Adam(field.parameters(), lr=config.learning_rate)
     batch_order = torch.Generator().manual_seed(seed)
     history = []
@@ -50,7 +51,7 @@ def train(
         # summed on the device: an .item() per batch would make the CPU wait for the GPU
         sums: defaultdict[str, Tensor] = defaultdict(lambda: torch.zeros((), device=device))
         for batch in permutation.split(config.batch_size):
-            total, terms = field_loss(field, q[batch], labels[batch], loss_config, epoch)
+            total, terms = field_loss(field, q[batch], labels[batch], epoch)
             optimizer.zero_grad()
             total.backward()
             optimizer.step()

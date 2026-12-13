@@ -2,12 +2,13 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from collections.abc import Callable
 
 import torch
 from torch import Tensor
+from torch.func import grad_and_value, vmap
 
 from metacosdf.config_utils import Config
-from metacosdf.fields import Field
 
 
 @dataclass
@@ -22,6 +23,33 @@ class LossConfig(Config, ABC):
     @abstractmethod
     def loss_terms_weights(self, epoch: int) -> dict[str, float]:
         """weights of the terms of loss_terms_values; epochs count from 1"""
+
+    def make_loss_fn(
+        self,
+    ) -> Callable[[Callable[[Tensor], Tensor], Tensor, Tensor, int], tuple[Tensor, dict[str, Tensor]]]:
+        def loss_fn(
+            field: Callable[[Tensor], Tensor], q: Tensor, labels: Tensor, epoch: int
+        ) -> tuple[Tensor, dict[str, Tensor]]:
+            """
+            q (B, n), labels (B,) -> (weighted total, unweighted terms detached for logging).
+            The Eikonal gradient is taken w.r.t. q as in Co-SDF Eq. (5),
+            although the SLL network is 1-Lipschitz in phi(q), not in q.
+            """
+            terms = {}
+            weights = {}
+            if self.eikonal_weight > 0:
+                gradient, distance = vmap(grad_and_value(field))(q)
+                eikonal = eikonal_term(gradient)
+                terms |= {"eikonal": eikonal}
+                weights |= {"eikonal": self.eikonal_weight}
+            else:
+                distance = field(q)
+            terms |= self.loss_terms_values(distance, labels)
+            weights |= self.loss_terms_weights(epoch)
+            total = torch.stack([weights[name] * term for name, term in terms.items()]).sum()
+            return total, {name: term.detach() for name, term in terms.items()}
+
+        return loss_fn
 
 
 @dataclass
@@ -59,32 +87,6 @@ class HKRConfig(LossConfig):
             if first_epoch <= epoch:
                 hinge_weight = weight
         return {"kr": 1.0, "hinge": hinge_weight}
-
-
-def field_loss(
-    field: Field, q: Tensor, labels: Tensor, config: LossConfig, epoch: int
-) -> tuple[Tensor, dict[str, Tensor]]:
-    """
-    q (B, n), labels (B,) -> (weighted total, unweighted terms detached for logging).
-    The Eikonal gradient is taken w.r.t. q as in Co-SDF Eq. (5), although the SLL network
-    is 1-Lipschitz in phi(q), not in q.
-    """
-    if config.eikonal_weight > 0:
-
-        def _sum_with_distance(q_in: Tensor) -> tuple[Tensor, Tensor]:
-            d = field(q_in)
-            return d.sum(), d
-
-        gradient, distance = torch.func.grad(_sum_with_distance, has_aux=True)(q)
-    else:
-        distance = field(q)
-    terms = config.loss_terms_values(distance, labels)
-    weights = config.loss_terms_weights(epoch)
-    if config.eikonal_weight > 0:
-        terms["eikonal"] = eikonal_term(gradient)
-        weights["eikonal"] = config.eikonal_weight
-    total = torch.stack([weights[name] * term for name, term in terms.items()]).sum()
-    return total, {name: term.detach() for name, term in terms.items()}
 
 
 def mean_squared_error(predictions: Tensor, expectations: Tensor) -> Tensor:

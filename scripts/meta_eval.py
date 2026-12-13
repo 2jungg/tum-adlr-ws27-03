@@ -13,7 +13,7 @@ from torch import Tensor
 from torch.func import functional_call
 
 from metacosdf.fields import NeuralField, embedding_size, evaluate_on_grid
-from metacosdf.losses import LossConfig, field_loss
+from metacosdf.losses import LossConfig
 from metacosdf.meta_training import MetaTrainingConfig, adapt
 from metacosdf.metrics import field_metrics
 from metacosdf.modules import ModuleConfig
@@ -31,7 +31,7 @@ def _evaluate_params_on_grid(
     def _forward(q: Tensor) -> Tensor:
         return functional_call(field, params, (q,))
 
-    return evaluate_on_grid(_forward, device=device)
+    return evaluate_on_grid(_forward, device=device, dof=field.robot.dof)
 
 
 def _adapt_sgd_trajectory(
@@ -89,19 +89,20 @@ def _adapt_adam_trajectory(
     epoch: int = 1,
 ) -> tuple[list[dict[str, float]], dict[int, Tensor]]:
     model = copy.deepcopy(field).to(device)
+    field_loss = loss_config.make_loss_fn()
     optimizer = torch.optim.Adam(model.parameters(), lr=adam_lr)
     per_step: list[dict[str, float]] = []
     grids: dict[int, Tensor] = {}
     elapsed = 0.0
 
     for step in range(steps + 1):
-        pred = evaluate_on_grid(model, device=device)
+        pred = evaluate_on_grid(model, device=device, dof=field.robot.dof)
         metrics = {**field_metrics(pred, ground_truth), "seconds": elapsed}
         per_step.append(metrics)
         grids[step] = pred
         if step < steps:
             start = time.perf_counter()
-            loss, _ = field_loss(model, q_ctx, y_ctx, loss_config, epoch=epoch)
+            loss, _ = field_loss(model, q_ctx, y_ctx, epoch)
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()

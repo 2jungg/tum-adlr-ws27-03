@@ -8,8 +8,6 @@ from torch import Tensor, nn
 from metacosdf.robot import PlanarArm
 from metacosdf.scene_generator.scene import cspace_grid
 
-type Field = Callable[[Tensor], Tensor]
-
 
 def embed(robot: PlanarArm, q: Tensor) -> Tensor:
     """(..., n) -> (..., 2n): network input phi(q), the link centers (Co-SDF, Sec. III-C)"""

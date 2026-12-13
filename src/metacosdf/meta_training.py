@@ -9,7 +9,7 @@ from torch import Tensor, nn
 from torch.func import functional_call, grad, vmap
 
 from metacosdf.config_utils import Config
-from metacosdf.losses import LossConfig, field_loss
+from metacosdf.losses import LossConfig
 
 
 @dataclass
@@ -61,7 +61,8 @@ def adapt(
         def _forward(x: Tensor) -> Tensor:
             return functional_call(field, p, (x,))
 
-        loss, _ = field_loss(_forward, q, labels, loss_config, epoch=epoch)
+        field_loss = loss_config.make_loss_fn()
+        loss, _ = field_loss(_forward, q, labels, epoch)
         return loss
 
     cur_params: dict[str, Tensor] = dict(params)
@@ -163,7 +164,8 @@ def meta_train(
             def _adapted_forward(x: Tensor) -> Tensor:
                 return functional_call(field, adapted_params, (x,))
 
-            return field_loss(_adapted_forward, q_tgt, y_tgt, loss_config, epoch=epoch)
+            field_loss = loss_config.make_loss_fn()
+            return field_loss(_adapted_forward, q_tgt, y_tgt, epoch)
 
         return vmap(_task_loss, in_dims=(None, 0, 0, 0, 0, None))
 
@@ -220,14 +222,11 @@ def meta_train(
         if not math.isfinite(epoch_metrics["total"]):
             raise FloatingPointError(f"epoch {epoch}: non-finite loss {epoch_metrics}")
 
-        is_val_epoch = (
-            batched_val_loss is not None
-            and (epoch % config.val_every == 0 or epoch == config.epochs)
+        is_val_epoch = batched_val_loss is not None and (
+            epoch % config.val_every == 0 or epoch == config.epochs
         )
         if is_val_epoch and batched_val_loss is not None:
-            val_params = {
-                name: param.detach() for name, param in field.named_parameters()
-            }
+            val_params = {name: param.detach() for name, param in field.named_parameters()}
             # Evaluate validation at config.epochs so scheduled loss weights stay comparable.
             val_losses = [
                 batched_val_loss(val_params, qc, yc, qt, yt, config.epochs)[0].detach()
@@ -252,8 +251,7 @@ def meta_train(
     if best_state_dict is not None:
         field.load_state_dict(best_state_dict)
         print(
-            f"Restored best checkpoint from epoch {best_epoch} "
-            f"(val_total {best_val_loss:.4f})"
+            f"Restored best checkpoint from epoch {best_epoch} (val_total {best_val_loss:.4f})"
         )
 
     return history

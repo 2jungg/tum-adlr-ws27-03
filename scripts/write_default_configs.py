@@ -96,6 +96,11 @@ if __name__ == "__main__":
             MetaTrainingConfig(inner_lr=1e-3, inner_max_grad_norm=10.0),
         ),
         "meta_cosdf.yaml": (SLLConfig(), HKRConfig(), MetaTrainingConfig(inner_lr=5e-3)),
+        "meta_cosdf_no_inner_eikonal.yaml": (
+            SLLConfig(),
+            HKRConfig(),
+            MetaTrainingConfig(inner_lr=5e-3, inner_eikonal=False),
+        ),
     }
     for file_name, (module_config, loss_config, meta_config) in meta_fits.items():
         save_config(

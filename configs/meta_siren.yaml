@@ -18,4 +18,5 @@ meta_training:
   max_grad_norm: 10.0
   inner_max_grad_norm: 10.0
   val_every: 5
+  inner_eikonal: true
   log_every: 10

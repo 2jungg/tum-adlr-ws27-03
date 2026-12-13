@@ -4,7 +4,7 @@
     uv run python -u scripts/build_dataset.py
   fi
 
-  for name in mlp siren cosdf; do
+  for name in mlp siren cosdf cosdf_no_inner_eikonal; do
     echo "=== $name ==="
     if uv run python -u scripts/meta_train.py --config "configs/meta_${name}.yaml" --device cuda; then
       uv run python -u scripts/meta_eval.py \

@@ -1,7 +1,7 @@
 import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import torch
@@ -28,10 +28,18 @@ class MetaTrainingConfig(Config):
     first_order: bool = False  # for FOMAML
     max_grad_norm: float | None = 10.0
     inner_max_grad_norm: float | None = None
+    # False: no Eikonal term in the inner loop; the outer loss keeps it
+    inner_eikonal: bool = True
     # 0: no validation (in epochs)
     val_every: int = 5
     # 0: no printing (in epochs)
     log_every: int = 10
+
+    def inner_loss_config(self, loss_config: LossConfig) -> LossConfig:
+        """loss_config for the inner loop, without the Eikonal term unless inner_eikonal"""
+        if self.inner_eikonal:
+            return loss_config
+        return replace(loss_config, eikonal_weight=0.0)
 
 
 def adapt(
@@ -128,6 +136,7 @@ def meta_train(
     optimizer = torch.optim.Adam(field.parameters(), lr=config.outer_lr)
     rng = torch.Generator().manual_seed(seed)
     history: list[dict[str, float]] = []
+    inner_loss_config = config.inner_loss_config(loss_config)
 
     def _make_batched_task_loss(create_graph: bool):
         def _task_loss(
@@ -143,7 +152,7 @@ def meta_train(
                 params,
                 q_ctx,
                 y_ctx,
-                loss_config,
+                inner_loss_config,
                 config.inner_loops,
                 config.inner_lr,
                 epoch=epoch,

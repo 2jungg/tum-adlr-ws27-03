@@ -229,7 +229,7 @@ def plot_cspace(
     if ax is None:
         _, ax = plt.subplots(figsize=(5.5, 5.2))
 
-    grid = cspace_grid(values.shape[0])  # (res, res, 2)
+    grid = cspace_grid(values.shape[0], dof=2)  # (res, res, 2)
     grid_q1, grid_q2 = to_numpy(grid[..., 0]), to_numpy(grid[..., 1])
     field_values = to_numpy(values)
     mesh = ax.pcolormesh(
@@ -287,7 +287,7 @@ def plot_samples(
         _, ax = plt.subplots(figsize=(5.5, 5.2))
 
     if ground_truth is not None:
-        grid = cspace_grid(ground_truth.shape[0])  # (res, res, 2)
+        grid = cspace_grid(ground_truth.shape[0], dof=2)  # (res, res, 2)
         grid_q1, grid_q2 = to_numpy(grid[..., 0]), to_numpy(grid[..., 1])
         values = to_numpy(ground_truth)
         if values.min() < 0.0:

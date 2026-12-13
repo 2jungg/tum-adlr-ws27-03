@@ -19,6 +19,8 @@ from metacosdf.visualization import (
 )
 
 ROOT = Path(__file__).parent.parent
+# C-space ground truth grid resolution for the number of joints
+GRID_RESOLUTIONS = {2: 256, 3: 64}
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -65,8 +67,9 @@ if __name__ == "__main__":
     print(scene.obstacle)
     config = SceneVisualizationConfig.from_yaml(ROOT / "configs" / "scene_visualization.yaml")
 
-    grid = cspace_grid(256)  # (256, 256, 2)
-    ground_truth = scene.cspace_sdf(256)  # (256, 256), radians
+    resolution = GRID_RESOLUTIONS[scene.robot.dof]
+    grid = cspace_grid(resolution, dof=scene.robot.dof)  # (res, ..., res, n)
+    ground_truth = scene.cspace_sdf(resolution)  # (res, ..., res), radians
     print(f"{(ground_truth < 0).float().mean():.1%} of the C-space in collision")
 
     # Illustrate the correspondence between workspace and C-space with example poses
@@ -99,33 +102,39 @@ if __name__ == "__main__":
         title="workspace SDF, iso-lines every 0.5",
         config=config,
     )
-    # C-space: the ground-truth SDF and the two fields it is built from
-    # All three share the same zero level set, so every solid black line must lie
-    # on the dashed ground-truth boundary
-    plot_cspace(
-        ground_truth,
-        ax=axes[0, 2],
-        qs=poses,
-        title="ground-truth C-space SDF [rad]",
-        config=config,
-    )
-    plot_cspace(
-        scene.collision_labels(grid),
-        ax=axes[1, 0],
-        boundary=ground_truth,
-        qs=poses,
-        title="collision labels y(q)",
-        config=config,
-    )
-    plot_cspace(
-        scene.clearance(grid),
-        ax=axes[1, 1],
-        boundary=ground_truth,
-        qs=poses,
-        title="clearance c(q) [workspace units]",
-        config=config,
-    )
-    plot_samples(q_samples, y_samples, ax=axes[1, 2], ground_truth=ground_truth, config=config)
+    if scene.robot.dof == 2:
+        # C-space: the ground-truth SDF and the two fields it is built from
+        # All three share the same zero level set, so every solid black line must lie
+        # on the dashed ground-truth boundary
+        plot_cspace(
+            ground_truth,
+            ax=axes[0, 2],
+            qs=poses,
+            title="ground-truth C-space SDF [rad]",
+            config=config,
+        )
+        plot_cspace(
+            scene.collision_labels(grid),
+            ax=axes[1, 0],
+            boundary=ground_truth,
+            qs=poses,
+            title="collision labels y(q)",
+            config=config,
+        )
+        plot_cspace(
+            scene.clearance(grid),
+            ax=axes[1, 1],
+            boundary=ground_truth,
+            qs=poses,
+            title="clearance c(q) [workspace units]",
+            config=config,
+        )
+        plot_samples(
+            q_samples, y_samples, ax=axes[1, 2], ground_truth=ground_truth, config=config
+        )
+    else:
+        for ax in [axes[0, 2], *axes[1]]:
+            ax.axis("off")
     fig.tight_layout()
     save_figures({"scene": fig}, args.save_dir)
     plt.show()

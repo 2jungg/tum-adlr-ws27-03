@@ -4,12 +4,14 @@ dataclasses change, or a new predefined scene is defined. Overwrites the yaml fi
 edits are lost."""
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
+from metacosdf.adaptation import AdaptationConfig
 from metacosdf.config_utils import save_config
 from metacosdf.dataset import DatasetConfig
 from metacosdf.losses import HKRConfig, LossConfig, MSEConfig
-from metacosdf.meta_training import MetaTrainingConfig
+from metacosdf.meta_training import MAMLConfig, MetaLearningConfig
 from metacosdf.modules import MLPConfig, ModuleConfig, SIRENConfig, SLLConfig
 from metacosdf.robot import PlanarArm
 from metacosdf.scene_generator.obstacles import Arc, Box, Circle, Composition, Polygon
@@ -94,26 +96,60 @@ if __name__ == "__main__":
             configs_dir / file_name,
         )
 
+    # batch_size counts scenes here; the learning rate is from the MetaSDF paper
+    meta_training = TrainingConfig(
+        batch_size=16, learning_rate=1e-4, max_grad_norm=10.0, val_every=5
+    )
+    siren_adaptation = AdaptationConfig(learning_rate=1e-3, max_grad_norm=10.0)
+    cosdf_adaptation = AdaptationConfig(learning_rate=5e-3)
     meta_fits = {
-        "meta_mlp.yaml": (MLPConfig(), MSEConfig(), MetaTrainingConfig()),
+        "meta_mlp.yaml": (MLPConfig(), MSEConfig(), AdaptationConfig(), MAMLConfig()),
         "meta_siren.yaml": (
             SIRENConfig(),
             MSEConfig(),
-            MetaTrainingConfig(inner_lr=1e-3, inner_max_grad_norm=10.0),
+            siren_adaptation,
+            MAMLConfig(inner_loop=siren_adaptation),
         ),
-        "meta_cosdf.yaml": (SLLConfig(), HKRConfig(), MetaTrainingConfig(inner_lr=5e-3)),
+        "meta_cosdf.yaml": (
+            SLLConfig(),
+            HKRConfig(),
+            cosdf_adaptation,
+            MAMLConfig(inner_loop=cosdf_adaptation),
+        ),
+        # only the inner loop drops the Eikonal term;
+        # validation and test adaptation still keep it as the outer loop also does
         "meta_cosdf_no_inner_eikonal.yaml": (
             SLLConfig(),
             HKRConfig(),
-            MetaTrainingConfig(inner_lr=5e-3, inner_eikonal=False),
+            cosdf_adaptation,
+            MAMLConfig(
+                inner_loop=replace(cosdf_adaptation, loss=HKRConfig(eikonal_weight=0.0))
+            ),
+        ),
+        # joint training, the pretrained baseline: no inner steps, but validation and
+        # test adaptation same as for MAML
+        "meta_cosdf_joint.yaml": (
+            SLLConfig(),
+            HKRConfig(),
+            cosdf_adaptation,
+            MAMLConfig(inner_loop=replace(cosdf_adaptation, steps=0)),
+        ),
+        "meta_cosdf_fomaml.yaml": (
+            SLLConfig(),
+            HKRConfig(),
+            cosdf_adaptation,
+            MAMLConfig(first_order=True, inner_loop=cosdf_adaptation),
         ),
     }
-    for file_name, (module_config, loss_config, meta_config) in meta_fits.items():
+    for file_name, configs in meta_fits.items():
+        module_config, loss_config, adaptation_config, meta_learning_config = configs
         save_config(
             {
                 ModuleConfig.key(): module_config.to_dict(),
                 LossConfig.key(): loss_config.to_dict(),
-                MetaTrainingConfig.key(): meta_config.to_dict(),
+                TrainingConfig.key(): meta_training.to_dict(),
+                AdaptationConfig.key(): adaptation_config.to_dict(),
+                MetaLearningConfig.key(): meta_learning_config.to_dict(),
             },
             configs_dir / file_name,
         )

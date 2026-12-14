@@ -6,17 +6,27 @@ module:
 loss:
   eikonal_weight: 0.1
   loss_type: mse
-meta_training:
+training:
   epochs: 200
-  inner_loops: 5
-  meta_batch_size: 16
-  outer_lr: 0.0001
-  inner_lr: 0.001
-  context_size: 512
-  target_size: 1024
-  first_order: false
+  batch_size: 16
+  learning_rate: 0.0001
   max_grad_norm: 10.0
-  inner_max_grad_norm: 10.0
-  inner_eikonal: true
   val_every: 5
   log_every: 10
+adaptation:
+  context_size: 512
+  target_size: 1024
+  steps: 5
+  learning_rate: 0.001
+  max_grad_norm: 10.0
+  loss: null
+meta_learning:
+  first_order: false
+  inner_loop:
+    context_size: 512
+    target_size: 1024
+    steps: 5
+    learning_rate: 0.001
+    max_grad_norm: 10.0
+    loss: null
+  meta_learning_type: maml

@@ -13,7 +13,7 @@ dataset = {
     # -------------------------------------------------------------------------
     "config": {
         "split": "train",  # 'train', 'val', or 'eval'
-        "n_scenes": 100,  # Number of scenes in this file
+        "n_scenes": 1000,  # Number of scenes in this file
         "generator": {  # SceneGeneratorConfig: random scenes
             "robot": {  # PlanarArm, common to all scenes
                 "link_lengths": [1.0, 1.0],
@@ -32,9 +32,9 @@ dataset = {
             "sigma": 0.15,  # Gaussian perturbation std (radians)
             "bisection_steps": 3,  # Midpoint bisection steps for boundary samples
         },
-        "n_train": 100,
-        "n_val": 20,
-        "n_eval": 20,
+        "n_train": 1000,
+        "n_val": 50,
+        "n_eval": 50,
         "seed": 42,  # Base seed; each split adds its own offset
         "out_dir": "data/scenes",
     },

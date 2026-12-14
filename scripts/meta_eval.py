@@ -1,10 +1,17 @@
-"""Evaluate a meta-trained initialization on unseen eval scenes step by step."""
+"""Evaluate a meta-trained initialization on unseen eval scenes step by step.
+
+Compare one or several initializations on the same context labels.
+Save:
+(convergence.png, overview.png, results.json)
+"""
 
 import argparse
 import copy
+import json
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -12,9 +19,9 @@ import torch
 from torch import Tensor
 from torch.func import functional_call
 
+from metacosdf.adaptation import AdaptationConfig, adapt
 from metacosdf.fields import NeuralField, embedding_size, evaluate_on_grid
 from metacosdf.losses import LossConfig
-from metacosdf.meta_training import MetaTrainingConfig, adapt
 from metacosdf.metrics import field_metrics
 from metacosdf.modules import ModuleConfig
 from metacosdf.robot import PlanarArm
@@ -23,6 +30,17 @@ from metacosdf.training import TrainingConfig
 from metacosdf.visualization import SceneVisualizationConfig, plot_overview, save_figures
 
 ROOT = Path(__file__).parent.parent
+
+
+def _load_checkpoint(path: Path, device: str) -> tuple[NeuralField, dict[str, Any]]:
+    """checkpoint from scripts/meta_train.py -> field with the best weights + the config dict"""
+    checkpoint = torch.load(path, map_location=device)
+    config = checkpoint["config"]
+    robot = PlanarArm.from_dict(config["robot"])
+    module_config = ModuleConfig.from_dict(config[ModuleConfig.key()])
+    field = NeuralField(robot, module_config.create_module(embedding_size(robot)))
+    field.load_state_dict(checkpoint["state_dict"])
+    return field.to(device), config
 
 
 def _evaluate_params_on_grid(
@@ -41,11 +59,12 @@ def _adapt_sgd_trajectory(
     ground_truth: Tensor,
     loss_config: LossConfig,
     steps: int,
-    inner_lr: float,
+    learning_rate: float,
     device: str,
     epoch: int = 1,
-    inner_max_grad_norm: float | None = None,
+    max_grad_norm: float | None = None,
 ) -> tuple[list[dict[str, float]], dict[int, Tensor]]:
+    field_loss = loss_config.make_loss_fn()
     params = {
         name: param.detach().clone().requires_grad_(True)
         for name, param in field.named_parameters()
@@ -64,14 +83,11 @@ def _adapt_sgd_trajectory(
             params = adapt(
                 field,
                 params,
-                q_ctx,
-                y_ctx,
-                loss_config,
-                inner_loops=1,
-                inner_lr=inner_lr,
+                [(q_ctx, y_ctx)],
+                field_loss,
                 epoch=epoch,
-                create_graph=False,
-                inner_max_grad_norm=inner_max_grad_norm,
+                learning_rate=learning_rate,
+                max_grad_norm=max_grad_norm,
             )
             elapsed += time.perf_counter() - start
     return per_step, grids
@@ -113,10 +129,12 @@ def _adapt_adam_trajectory(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoint",
+        "--checkpoints",
         type=Path,
-        default=ROOT / "checkpoints" / "meta_mlp.pt",
-        help="path to a checkpoint saved by scripts/meta_train.py",
+        nargs="+",
+        default=[ROOT / "checkpoints" / "meta_mlp.pt"],
+        help="one or more paths to checkpoints saved by scripts/meta_train.py, sharing the "
+        "same robot, module, loss and adaptation configs; the curves are named after the files",
     )
     parser.add_argument(
         "--dataset",
@@ -159,17 +177,28 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    ckpt = torch.load(args.checkpoint, map_location=args.device)
-    ckpt_cfg = ckpt["config"]
+    names = [path.stem for path in args.checkpoints]
+    if len(set(names)) < len(names):
+        parser.error(f"the checkpoints need different file names, got {names}")
+    meta_fields: dict[str, NeuralField] = {}
+    ckpt_cfgs: dict[str, dict[str, Any]] = {}
+    for name, path in zip(names, args.checkpoints, strict=True):
+        meta_fields[name], ckpt_cfgs[name] = _load_checkpoint(path, args.device)
+    ckpt_cfg = ckpt_cfgs[names[0]]
+    for name in names[1:]:
+        for key in ("robot", ModuleConfig.key(), LossConfig.key(), AdaptationConfig.key()):
+            if ckpt_cfgs[name][key] != ckpt_cfg[key]:
+                parser.error(f"{name} and {names[0]} differ in their {key} config")
+
     robot = PlanarArm.from_dict(ckpt_cfg["robot"])
     module_config = ModuleConfig.from_dict(ckpt_cfg[ModuleConfig.key()])
     loss_config = LossConfig.from_dict(ckpt_cfg[LossConfig.key()])
-    meta_config = MetaTrainingConfig.from_dict(ckpt_cfg[MetaTrainingConfig.key()])
-    inner_loss_config = meta_config.inner_loss_config(loss_config)
-
-    meta_field = NeuralField(robot, module_config.create_module(embedding_size(robot)))
-    meta_field.load_state_dict(ckpt["state_dict"])
-    meta_field.to(args.device)
+    adaptation_config = AdaptationConfig.from_dict(ckpt_cfg[AdaptationConfig.key()])
+    adaptation_loss_config = adaptation_config.loss or loss_config
+    epochs = {
+        name: TrainingConfig.from_dict(cfg[TrainingConfig.key()]).epochs
+        for name, cfg in ckpt_cfgs.items()
+    }
 
     torch.manual_seed(args.seed)
     random_field = NeuralField(robot, module_config.create_module(embedding_size(robot)))
@@ -178,7 +207,9 @@ if __name__ == "__main__":
     scenes = torch.load(args.dataset)["scenes"]
     rng = torch.Generator().manual_seed(args.seed)
 
-    methods = ("maml", "random", "random_adam")
+    sgd_fields = {**meta_fields, "random": random_field}
+    epochs["random"] = epochs["random_adam"] = epochs[names[0]]
+    methods = (*sgd_fields, "random_adam")
     results: dict[str, list[list[dict[str, float]]]] = {name: [] for name in methods}
     overview_scene: Scene | None = None
     overview_gt: Tensor | None = None
@@ -188,49 +219,37 @@ if __name__ == "__main__":
         scene = Scene.from_dict(entry["metadata"])
         ground_truth = scene.cspace_sdf()
         q, y = entry["train_q"].to(args.device), entry["train_y"].to(args.device)
-        ctx_idx = torch.randperm(len(q), generator=rng)[: meta_config.context_size].to(
+        ctx_idx = torch.randperm(len(q), generator=rng)[: adaptation_config.context_size].to(
             args.device
         )
         q_ctx, y_ctx = q[ctx_idx], y[ctx_idx]
 
-        eval_epoch = meta_config.epochs
         runs = {
-            "maml": _adapt_sgd_trajectory(
-                meta_field,
+            name: _adapt_sgd_trajectory(
+                field,
                 q_ctx,
                 y_ctx,
                 ground_truth,
-                inner_loss_config,
+                adaptation_loss_config,
                 args.steps,
-                meta_config.inner_lr,
+                adaptation_config.learning_rate,
                 args.device,
-                epoch=eval_epoch,
-                inner_max_grad_norm=meta_config.inner_max_grad_norm,
-            ),
-            "random": _adapt_sgd_trajectory(
-                random_field,
-                q_ctx,
-                y_ctx,
-                ground_truth,
-                inner_loss_config,
-                args.steps,
-                meta_config.inner_lr,
-                args.device,
-                epoch=eval_epoch,
-                inner_max_grad_norm=meta_config.inner_max_grad_norm,
-            ),
-            "random_adam": _adapt_adam_trajectory(
-                random_field,
-                q_ctx,
-                y_ctx,
-                ground_truth,
-                inner_loss_config,
-                args.steps,
-                args.adam_lr,
-                args.device,
-                epoch=eval_epoch,
-            ),
+                epoch=epochs[name],
+                max_grad_norm=adaptation_config.max_grad_norm,
+            )
+            for name, field in sgd_fields.items()
         }
+        runs["random_adam"] = _adapt_adam_trajectory(
+            random_field,
+            q_ctx,
+            y_ctx,
+            ground_truth,
+            adaptation_loss_config,
+            args.steps,
+            args.adam_lr,
+            args.device,
+            epoch=epochs["random_adam"],
+        )
         for name, (traj, grids) in runs.items():
             results[name].append(traj)
             if idx == args.scene_index:
@@ -239,14 +258,16 @@ if __name__ == "__main__":
                 overview_grids[name] = grids
 
     report_steps = sorted(
-        {0, 1, 3, meta_config.inner_loops, args.steps} & set(range(args.steps + 1))
+        {0, 1, 3, adaptation_config.steps, args.steps} & set(range(args.steps + 1))
     )
     print(
         f"Evaluated {len(scenes)} scenes "
-        f"({args.checkpoint.stem}, context={meta_config.context_size}, adam_lr={args.adam_lr})"
+        f"({', '.join(names)}, context={adaptation_config.context_size}, "
+        f"adam_lr={args.adam_lr})"
     )
+    width = max(len(name) for name in methods)
     print(
-        f"{'method':12s} {'step':>5s} {'spearman':>10s} {'accuracy':>10s} "
+        f"{'method':{width}s} {'step':>5s} {'spearman':>10s} {'accuracy':>10s} "
         f"{'fnr':>10s} {'fpr':>10s} {'ms':>8s}"
     )
     mean_curves: dict[str, dict[str, list[float]]] = {}
@@ -261,7 +282,7 @@ if __name__ == "__main__":
         for step in report_steps:
             c = mean_curves[name]
             print(
-                f"{name:12s} {step:5d} "
+                f"{name:{width}s} {step:5d} "
                 f"{c['spearman'][step]:10.3f} {c['accuracy'][step]:10.3f} "
                 f"{c['fnr'][step]:10.3f} {c['fpr'][step]:10.3f} "
                 f"{c['seconds'][step] * 1000:8.1f}"
@@ -279,11 +300,11 @@ if __name__ == "__main__":
                 label=name,
             )
         ax.axvline(
-            meta_config.inner_loops,
+            adaptation_config.steps,
             color="gray",
             linestyle="--",
             linewidth=1,
-            label=f"train k={meta_config.inner_loops}",
+            label=f"validation k={adaptation_config.steps}",
         )
         ax.set(
             title=f"Mean {metric_name} ({len(scenes)} eval scenes)",
@@ -298,16 +319,14 @@ if __name__ == "__main__":
         vis_config = SceneVisualizationConfig.from_yaml(
             ROOT / "configs" / "scene_visualization.yaml"
         )
-        k = min(meta_config.inner_loops, args.steps)
+        k = min(adaptation_config.steps, args.steps)
         fields_to_plot = {
             f"{name} step {step} "
             f"(Sp {results[name][args.scene_index][step]['spearman']:.3f})": (
                 overview_grids[name][step]
             )
             for name, step in (
-                ("maml", 0),
-                ("maml", 1),
-                ("maml", k),
+                *((name, step) for name in names for step in (0, k)),
                 ("random", k),
                 ("random_adam", k),
             )
@@ -317,7 +336,22 @@ if __name__ == "__main__":
         )
 
     save_figures(figures, args.save_dir)
-    print(f"Saved plots to {args.save_dir}")
+    with open(args.save_dir / "results.json", "w") as f:
+        json.dump(
+            {
+                "checkpoints": {
+                    name: str(path) for name, path in zip(names, args.checkpoints, strict=True)
+                },
+                "dataset": str(args.dataset),
+                "seed": args.seed,
+                "adam_lr": args.adam_lr,
+                AdaptationConfig.key(): adaptation_config.to_dict(),
+                # method -> scene -> adaptation step -> metrics
+                "results": results,
+            },
+            f,
+        )
+    print(f"Saved plots and results to {args.save_dir}")
     has_display = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
     if not args.no_show and has_display:
         plt.show()

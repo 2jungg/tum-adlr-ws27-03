@@ -1,14 +1,19 @@
 """Losses on collision labels y in {-1, +1} (-1: collision) for a field d(q)."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import torch
 from torch import Tensor
 from torch.func import grad_and_value, vmap
 
 from metacosdf.config_utils import Config
+
+# (field, q, labels, epoch) -> (weighted total, unweighted terms)
+type LossFn = Callable[
+    [Callable[[Tensor], Tensor], Tensor, Tensor, int], tuple[Tensor, dict[str, Tensor]]
+]
 
 
 @dataclass
@@ -24,9 +29,7 @@ class LossConfig(Config, ABC):
     def loss_terms_weights(self, epoch: int) -> dict[str, float]:
         """weights of the terms of loss_terms_values; epochs count from 1"""
 
-    def make_loss_fn(
-        self,
-    ) -> Callable[[Callable[[Tensor], Tensor], Tensor, Tensor, int], tuple[Tensor, dict[str, Tensor]]]:
+    def make_loss_fn(self) -> LossFn:
         def loss_fn(
             field: Callable[[Tensor], Tensor], q: Tensor, labels: Tensor, epoch: int
         ) -> tuple[Tensor, dict[str, Tensor]]:

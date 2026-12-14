@@ -28,4 +28,7 @@ Always pass `--extra cpu` or `--extra gpu` to `uv sync`, otherwise it removes to
 - `scripts/visualize_scene.py`: creates diagrams for the workspace and C-space of a single scene
 - `scripts/build_dataset.py`: generates the dataset (format: docs/dataset.md)
 - `scripts/fit_fields.py`: trains and compares neural fields on a single scene
+- `scripts/meta_train.py`: meta-learning or joint training across scenes, saves a checkpoint
+- `scripts/meta_eval.py`: compares one or more checkpoints on the eval scenes
+- `scripts/run_meta_learning.sh`: the full run on the GCE VM; shuts the machine down at the end
 - `scripts/write_default_configs.py`: utility script to keep the predefined yaml configs in sync with the defaults in the dataclasses

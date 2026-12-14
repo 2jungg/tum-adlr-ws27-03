@@ -10,4 +10,6 @@ training:
   epochs: 200
   batch_size: 200
   learning_rate: 0.0005
+  max_grad_norm: null
+  val_every: 0
   log_every: 10

@@ -4,9 +4,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 import torch
-from torch import Tensor, nn
+from torch import Tensor
 
 from metacosdf.config_utils import Config
+from metacosdf.fields import Field
 
 
 @dataclass
@@ -61,7 +62,7 @@ class HKRConfig(LossConfig):
 
 
 def field_loss(
-    field: nn.Module, q: Tensor, labels: Tensor, config: LossConfig, epoch: int
+    field: Field, q: Tensor, labels: Tensor, config: LossConfig, epoch: int
 ) -> tuple[Tensor, dict[str, Tensor]]:
     """
     q (B, n), labels (B,) -> (weighted total, unweighted terms detached for logging).
@@ -69,13 +70,17 @@ def field_loss(
     is 1-Lipschitz in phi(q), not in q.
     """
     if config.eikonal_weight > 0:
-        q = q.detach().requires_grad_(True)
-    distance = field(q)
+
+        def _sum_with_distance(q_in: Tensor) -> tuple[Tensor, Tensor]:
+            d = field(q_in)
+            return d.sum(), d
+
+        gradient, distance = torch.func.grad(_sum_with_distance, has_aux=True)(q)
+    else:
+        distance = field(q)
     terms = config.loss_terms_values(distance, labels)
     weights = config.loss_terms_weights(epoch)
     if config.eikonal_weight > 0:
-        # create_graph: the Eikonal term is differentiated too
-        (gradient,) = torch.autograd.grad(distance.sum(), q, create_graph=True)
         terms["eikonal"] = eikonal_term(gradient)
         weights["eikonal"] = config.eikonal_weight
     total = torch.stack([weights[name] * term for name, term in terms.items()]).sum()

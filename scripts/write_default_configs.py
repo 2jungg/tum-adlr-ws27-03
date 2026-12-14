@@ -9,6 +9,7 @@ from pathlib import Path
 from metacosdf.config_utils import save_config
 from metacosdf.dataset import DatasetConfig
 from metacosdf.losses import HKRConfig, LossConfig, MSEConfig
+from metacosdf.meta_training import MetaTrainingConfig
 from metacosdf.modules import MLPConfig, ModuleConfig, SIRENConfig, SLLConfig
 from metacosdf.robot import PlanarArm
 from metacosdf.scene_generator.obstacles import Arc, Box, Circle, Composition, Polygon
@@ -89,6 +90,25 @@ if __name__ == "__main__":
                 ModuleConfig.key(): module_config.to_dict(),
                 LossConfig.key(): loss_config.to_dict(),
                 TrainingConfig.key(): training_config.to_dict(),
+            },
+            configs_dir / file_name,
+        )
+
+    meta_fits = {
+        "meta_mlp.yaml": (MLPConfig(), MSEConfig(), MetaTrainingConfig()),
+        "meta_siren.yaml": (
+            SIRENConfig(),
+            MSEConfig(),
+            MetaTrainingConfig(inner_lr=1e-3, inner_max_grad_norm=10.0),
+        ),
+        "meta_cosdf.yaml": (SLLConfig(), HKRConfig(), MetaTrainingConfig(inner_lr=5e-3)),
+    }
+    for file_name, (module_config, loss_config, meta_config) in meta_fits.items():
+        save_config(
+            {
+                ModuleConfig.key(): module_config.to_dict(),
+                LossConfig.key(): loss_config.to_dict(),
+                MetaTrainingConfig.key(): meta_config.to_dict(),
             },
             configs_dir / file_name,
         )

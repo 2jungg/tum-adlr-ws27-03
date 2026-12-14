@@ -7,7 +7,10 @@
 - [ ] Create a simple MLP training loop
 
 ## Meta-learning
-- [ ] Create a MAML + MLP example loop
+- [ ] Parallelize meta-batch execution with `torch.vmap` to reduce training time
+- [ ] Implement validation loop (`val.pt`) and best checkpoint saving
+- [ ] Fix SIREN + MAML divergence (`inner_lr` / inner gradient clipping)
+- [ ] Extend MAML to Meta-SGD (per-parameter inner learning rates) and evaluate on Co-SDF
 
 ## Benchmarking & Evaluating
-- [ ] Create a test eval loop for trained models
+- [ ] Compare MAML, FOMAML, and Meta-SGD across MLP, SIREN, and Co-SDF

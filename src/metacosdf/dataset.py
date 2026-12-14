@@ -18,9 +18,9 @@ SPLIT_SEED_OFFSETS = {"train": 0, "val": 10_000, "eval": 20_000}
 class DatasetConfig(Config):
     generator: SceneGeneratorConfig = field(default_factory=SceneGeneratorConfig)
     sampling: SamplingConfig = field(default_factory=SamplingConfig)
-    n_train: int = 100
-    n_val: int = 20
-    n_eval: int = 20
+    n_train: int = 1000
+    n_val: int = 50
+    n_eval: int = 50
     seed: int = 42
     # relative to the repository root
     out_dir: str = "data/scenes"

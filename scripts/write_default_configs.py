@@ -72,6 +72,20 @@ if __name__ == "__main__":
     )
     cluttered_scene_3dof.to_yaml(configs_dir / "cluttered_scene_3dof.yaml")
 
+    # the scene for scripts/animate_scene.py
+    cspace_demo_obstacles = Composition(
+        elements=(
+            # near ball
+            Circle(center=(-0.2, -0.56), radius=0.15),
+            # far ball
+            Circle(center=(-1.24, 1.37), radius=0.18),
+            # horseshoe
+            Arc(center=(0.51, 1.57), radius=0.48, thickness=0.06, aperture=1.9, angle=0.47),
+        )
+    )
+    cspace_demo_scene = Scene(obstacle=cspace_demo_obstacles, robot=default_arm)
+    cspace_demo_scene.to_yaml(configs_dir / "cspace_demo_scene.yaml")
+
     SceneVisualizationConfig().to_yaml(configs_dir / "scene_visualization.yaml")
     DatasetConfig().to_yaml(configs_dir / "dataset.yaml")
 

@@ -1,0 +1,25 @@
+scene:
+  obstacle:
+    elements:
+    - center: [-0.2, -0.56]
+      radius: 0.15
+      obstacle_type: circle
+    - center: [-1.24, 1.37]
+      radius: 0.18
+      obstacle_type: circle
+    - center: [0.51, 1.57]
+      radius: 0.48
+      thickness: 0.06
+      aperture: 1.9
+      angle: 0.47
+      obstacle_type: arc
+    obstacle_type: composition
+  robot:
+    link_lengths: [1.0, 1.0]
+    base_position: [0.0, 0.0]
+    link_radius: 0.1
+  bounds:
+    xmin: -3.0
+    xmax: 3.0
+    ymin: -3.0
+    ymax: 3.0

@@ -97,7 +97,7 @@ if __name__ == "__main__":
         ),
         "meta_cosdf.yaml": (
             SLLConfig(),
-            HKRConfig(),
+            HKRConfig(hinge_weight_steps=((1, 1.0), (3, 10.0), (5, 100.0))),
             MetaTrainingConfig(
                 epochs=100,
                 inner_loops=10,

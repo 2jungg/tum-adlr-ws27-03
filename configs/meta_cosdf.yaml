@@ -8,8 +8,8 @@ loss:
   margin: 0.01
   hinge_weight_steps:
   - [1, 1.0]
-  - [5, 10.0]
-  - [10, 100.0]
+  - [3, 10.0]
+  - [5, 100.0]
   loss_type: hkr
 meta_training:
   epochs: 100

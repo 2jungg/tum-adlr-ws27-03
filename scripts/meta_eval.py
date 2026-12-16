@@ -43,7 +43,7 @@ def _adapt_sgd_trajectory(
     steps: int,
     inner_lr: float,
     device: str,
-    epoch: int = 1,
+    epoch: int | None = 1,
     inner_max_grad_norm: float | None = None,
 ) -> tuple[list[dict[str, float]], dict[int, Tensor]]:
     params = {
@@ -69,7 +69,7 @@ def _adapt_sgd_trajectory(
                 loss_config,
                 inner_loops=1,
                 inner_lr=inner_lr,
-                epoch=epoch,
+                epoch=step + 1 if epoch is None else epoch,
                 create_graph=False,
                 inner_max_grad_norm=inner_max_grad_norm,
             )
@@ -86,7 +86,7 @@ def _adapt_adam_trajectory(
     steps: int,
     adam_lr: float,
     device: str,
-    epoch: int = 1,
+    epoch: int | None = 1,
 ) -> tuple[list[dict[str, float]], dict[int, Tensor]]:
     model = copy.deepcopy(field).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=adam_lr)
@@ -101,7 +101,8 @@ def _adapt_adam_trajectory(
         grids[step] = pred
         if step < steps:
             start = time.perf_counter()
-            loss, _ = field_loss(model, q_ctx, y_ctx, loss_config, epoch=epoch)
+            step_epoch = step + 1 if epoch is None else epoch
+            loss, _ = field_loss(model, q_ctx, y_ctx, loss_config, epoch=step_epoch)
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -191,7 +192,7 @@ if __name__ == "__main__":
         )
         q_ctx, y_ctx = q[ctx_idx], y[ctx_idx]
 
-        eval_epoch = meta_config.epochs
+        eval_epoch = None if meta_config.schedule_inner_step else meta_config.epochs
         runs = {
             "maml": _adapt_sgd_trajectory(
                 meta_field,

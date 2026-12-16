@@ -15,6 +15,7 @@ meta_training:
   context_size: 512
   target_size: 1024
   first_order: false
+  schedule_inner_step: false
   max_grad_norm: 10.0
   inner_max_grad_norm: null
   val_every: 5

@@ -44,7 +44,7 @@ def _sgd_grids_at_steps(
     loss_config: LossConfig,
     plot_steps: list[int],
     inner_lr: float,
-    epoch: int,
+    epoch: int | None,
     inner_max_grad_norm: float | None,
     device: str,
 ) -> dict[int, Tensor]:
@@ -68,7 +68,7 @@ def _sgd_grids_at_steps(
                 loss_config,
                 inner_loops=1,
                 inner_lr=inner_lr,
-                epoch=epoch,
+                epoch=step + 1 if epoch is None else epoch,
                 create_graph=False,
                 inner_max_grad_norm=inner_max_grad_norm,
             )
@@ -82,7 +82,7 @@ def _adam_grids_at_steps(
     loss_config: LossConfig,
     plot_steps: list[int],
     adam_lr: float,
-    epoch: int,
+    epoch: int | None,
     device: str,
 ) -> dict[int, Tensor]:
     model = copy.deepcopy(field).to(device)
@@ -95,7 +95,8 @@ def _adam_grids_at_steps(
         if step in wanted:
             grids[step] = evaluate_on_grid(model, device=device)
         if step < max_step:
-            loss, _ = field_loss(model, q_ctx, y_ctx, loss_config, epoch=epoch)
+            step_epoch = step + 1 if epoch is None else epoch
+            loss, _ = field_loss(model, q_ctx, y_ctx, loss_config, epoch=step_epoch)
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -242,7 +243,7 @@ if __name__ == "__main__":
         scene = Scene.from_dict(entry["metadata"])
         ground_truth = scene.cspace_sdf()
         q_ctx, y_ctx = q[ctx_idx], y[ctx_idx]
-        eval_epoch = meta_config.epochs
+        eval_epoch = None if meta_config.schedule_inner_step else meta_config.epochs
 
         method_grids = {
             "maml": _sgd_grids_at_steps(

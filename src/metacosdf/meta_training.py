@@ -26,6 +26,7 @@ class MetaTrainingConfig(Config):
     target_size: int = 1024
 
     first_order: bool = False  # for FOMAML
+    schedule_inner_step: bool = False  # pass inner step (1..k) as epoch to loss schedule
     max_grad_norm: float | None = 10.0
     inner_max_grad_norm: float | None = None
     # 0: no validation (in epochs)
@@ -43,21 +44,25 @@ def adapt(
     inner_loops: int,
     inner_lr: float,
     *,
-    epoch: int = 1,
+    epoch: int | None = 1,
     create_graph: bool = False,
     inner_max_grad_norm: float | None = None,
 ) -> dict[str, Tensor]:
-    """Run inner-loop gradient steps from params on (q, labels) and return adapted params."""
+    """Run inner-loop gradient steps from params on (q, labels) and return adapted params.
 
-    def _inner_loss(p: dict[str, Tensor]) -> Tensor:
-        def _forward(x: Tensor) -> Tensor:
-            return functional_call(field, p, (x,))
-
-        loss, _ = field_loss(_forward, q, labels, loss_config, epoch=epoch)
-        return loss
-
+    When epoch is None, uses the 1-based inner step index (1..inner_loops) as the loss epoch.
+    """
     cur_params: dict[str, Tensor] = dict(params)
-    for _ in range(inner_loops):
+    for inner_step in range(1, inner_loops + 1):
+        step_epoch = inner_step if epoch is None else epoch
+
+        def _inner_loss(p: dict[str, Tensor], ep: int = step_epoch) -> Tensor:
+            def _forward(x: Tensor) -> Tensor:
+                return functional_call(field, p, (x,))
+
+            loss, _ = field_loss(_forward, q, labels, loss_config, epoch=ep)
+            return loss
+
         grads = grad(_inner_loss)(cur_params)
         if not create_graph:
             grads = {name: g.detach() for name, g in grads.items()}
@@ -138,6 +143,8 @@ def meta_train(
             y_tgt: Tensor,
             epoch: int,
         ) -> tuple[Tensor, dict[str, Tensor]]:
+            inner_epoch = None if config.schedule_inner_step else epoch
+            outer_epoch = config.inner_loops if config.schedule_inner_step else epoch
             adapted_params = adapt(
                 field,
                 params,
@@ -146,7 +153,7 @@ def meta_train(
                 loss_config,
                 config.inner_loops,
                 config.inner_lr,
-                epoch=epoch,
+                epoch=inner_epoch,
                 create_graph=create_graph,
                 inner_max_grad_norm=config.inner_max_grad_norm,
             )
@@ -154,7 +161,7 @@ def meta_train(
             def _adapted_forward(x: Tensor) -> Tensor:
                 return functional_call(field, adapted_params, (x,))
 
-            return field_loss(_adapted_forward, q_tgt, y_tgt, loss_config, epoch=epoch)
+            return field_loss(_adapted_forward, q_tgt, y_tgt, loss_config, epoch=outer_epoch)
 
         return vmap(_task_loss, in_dims=(None, 0, 0, 0, 0, None))
 
